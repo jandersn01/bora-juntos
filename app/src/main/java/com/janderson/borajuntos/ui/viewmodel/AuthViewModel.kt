@@ -1,4 +1,4 @@
-package com.janderson.borajuntos.ui.screens
+package com.janderson.borajuntos.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -7,19 +7,20 @@ import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.*
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.janderson.borajuntos.data.repository.*
+import com.janderson.borajuntos.model.validarAutenticacao
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class AuthState(
+data class AuthUiState(
     val carregando: Boolean = true, val uid: String? = null,
     val email: String = "", val nomeAuth: String = "", val perfil: Perfil? = null,
     val erro: String? = null
 )
 
 class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
-    private val _state = MutableStateFlow(AuthState())
+    private val _state = MutableStateFlow(AuthUiState())
     val state = _state.asStateFlow()
     private var operando = false
     private val listener = FirebaseAuth.AuthStateListener {
@@ -29,7 +30,7 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
 
     private suspend fun carregar() {
         val user = repository.usuario
-        _state.value = AuthState(carregando = user != null, uid = user?.uid,
+        _state.value = AuthUiState(carregando = user != null, uid = user?.uid,
             email = user?.email.orEmpty(), nomeAuth = user?.displayName.orEmpty())
         if (user != null) {
             val perfil = repository.lerPerfil()
@@ -48,35 +49,40 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
                 carregar()
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 val user = repository.usuario
-                _state.value = AuthState(carregando = false, uid = user?.uid,
+                _state.value = AuthUiState(carregando = false, uid = user?.uid,
                     email = user?.email.orEmpty(), nomeAuth = user?.displayName.orEmpty(),
                     erro = "Tempo de conexão esgotado. Tente novamente com a mesma conta.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val user = repository.usuario
-                _state.value = AuthState(carregando = false, uid = user?.uid,
+                _state.value = AuthUiState(carregando = false, uid = user?.uid,
                     email = user?.email.orEmpty(), nomeAuth = user?.displayName.orEmpty(),
                     erro = mensagem(e))
             } finally { operando = false }
         }
     }
     fun atualizar() = executar {}
-    fun entrar(email: String, senha: String) = executar { repository.entrar(email.trim(), senha) }
-    fun cadastrar(nome: String, email: String, senha: String) = executar {
+    fun entrar(email: String, senha: String) = executar {
+        require(validarAutenticacao("",email,senha,null,false)==null) { validarAutenticacao("",email,senha,null,false).orEmpty() }
+        repository.entrar(email.trim(), senha)
+    }
+    fun cadastrar(nome: String, email: String, senha: String, confirmacao: String) = executar {
+        require(validarAutenticacao(nome,email,senha,confirmacao,true)==null) {validarAutenticacao(nome,email,senha,confirmacao,true).orEmpty()}
         repository.cadastrar(nome.trim(), email.trim(), senha)
         repository.salvarPerfil(nome.trim())
     }
-    fun completarPerfil(nome: String) = executar { repository.salvarPerfil(nome.trim()) }
+    fun completarPerfil(nome: String) = executar { require(nome.trim().length in 2..80) {"Informe um nome entre 2 e 80 caracteres."}; repository.salvarPerfil(nome.trim()) }
     fun sair() {
         if (operando) return
         repository.sair()
-        _state.value = AuthState(carregando = false)
+        _state.value = AuthUiState(carregando = false)
     }
     override fun onCleared() { repository.remover(listener) }
 }
 
 private fun mensagem(e: Exception): String = when (e) {
+    is IllegalArgumentException -> e.message ?: "Dados inválidos."
     is FirebaseAuthUserCollisionException -> "Este e-mail já possui uma conta. Entre com sua senha."
     is FirebaseAuthWeakPasswordException -> "A senha não atende à política do projeto Firebase."
     is FirebaseAuthInvalidCredentialsException, is FirebaseAuthInvalidUserException ->

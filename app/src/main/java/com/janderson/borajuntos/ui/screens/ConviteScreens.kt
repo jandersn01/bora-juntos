@@ -1,5 +1,7 @@
 package com.janderson.borajuntos.ui.screens
 
+import com.janderson.borajuntos.ui.viewmodel.*
+
 import android.content.Intent
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
@@ -11,7 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 fun rotuloPresenca(valor: String)=when(valor) {"vou"->"Vou";"talvez"->"Talvez";"nao_vou"->"Não vou";else->valor}
 
 @Composable
-fun ConvitesEvento(id: String,status: String,state: EventosState,vm: EventosViewModel) {
+fun ConvitesEvento(id: String,status: String,state: EventosUiState,vm: EventosViewModel) {
  val context=LocalContext.current
  LaunchedEffect(id) {vm.carregarConvites(id)}
  Text("Convites",style=MaterialTheme.typography.titleLarge)
@@ -31,7 +33,7 @@ fun ConvitesEvento(id: String,status: String,state: EventosState,vm: EventosView
 }
 
 @Composable
-fun EntrarPorCodigo(state: EventosState,vm: EventosViewModel,abrir: (String)->Unit,voltar: ()->Unit) {
+fun EntrarPorCodigo(state: EventosUiState,vm: EventosViewModel,abrir: (String)->Unit,voltar: ()->Unit) {
  var codigo by rememberSaveable {mutableStateOf("")}
  LaunchedEffect(state.salvo) {
   if(state.salvo=="ingresso") state.eventoIngresso?.let {id->vm.limparResultado();abrir(id)}

@@ -1,5 +1,7 @@
 package com.janderson.borajuntos.ui.screens
 
+import com.janderson.borajuntos.ui.viewmodel.*
+
 import android.app.DatePickerDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,7 +35,7 @@ fun Capa(url: String) {
 }
 
 @Composable
-fun ListaEventos(state: EventosState,inicio: Boolean,nome: String,novo: ()->Unit,abrir: (String)->Unit,retry: ()->Unit) {
+fun ListaEventos(state: EventosUiState,inicio: Boolean,nome: String,novo: ()->Unit,abrir: (String)->Unit,retry: ()->Unit) {
  var busca by rememberSaveable { mutableStateOf("") }
  var tipo by rememberSaveable { mutableStateOf("Todos") }
  var filtro by rememberSaveable { mutableStateOf("Todos") }
@@ -84,66 +86,84 @@ fun Escolha(label: String,opcoes: List<String>,valor: String,selecionar: (String
 }
 
 @Composable
-fun FormularioEvento(original: Evento?,state: EventosState,vm: EventosViewModel,voltar: ()->Unit) {
- val id=rememberSaveable { original?.id ?: UUID.randomUUID().toString() }
- var titulo by rememberSaveable {mutableStateOf(original?.titulo.orEmpty())}
- var tipo by rememberSaveable {mutableStateOf(original?.tipo ?: "Viagem")}
- var local by rememberSaveable {mutableStateOf(original?.local.orEmpty())}
- var detalhesLocal by rememberSaveable {mutableStateOf(original?.detalhesLocal.orEmpty())}
- var inicio by rememberSaveable {mutableLongStateOf(original?.inicio ?: LocalDate.now().toEpochDay())}
- var fim by rememberSaveable {mutableLongStateOf(original?.fim ?: inicio)}
- var horaInicio by rememberSaveable {mutableStateOf(original?.horaInicio)}
- var horaFim by rememberSaveable {mutableStateOf(original?.horaFim)}
- var descricao by rememberSaveable {mutableStateOf(original?.descricao.orEmpty())}
- var capa by rememberSaveable {mutableStateOf(original?.capaUrl.orEmpty())}
- var cep by rememberSaveable {mutableStateOf("")}
- var erro by remember {mutableStateOf<String?>(null)}
- LaunchedEffect(state.endereco,state.cepConsultado) {
-  if(state.endereco!=null && state.cepConsultado==cep) {
-   local=state.endereco; vm.consumirEndereco()
+fun FormularioEvento(original: Evento?,state: EventosUiState,vm: EventosViewModel,voltar: ()->Unit,
+ rascunho: RascunhoEvento?=null,rascunhosState: RascunhosUiState=RascunhosUiState(carregando=false),
+ rascunhosVm: RascunhosViewModel?=null) {
+ val id=rememberSaveable {original?.id ?: rascunho?.id ?: UUID.randomUUID().toString()}
+ var titulo by rememberSaveable {mutableStateOf(original?.titulo ?: rascunho?.titulo.orEmpty())}
+ var tipo by rememberSaveable {mutableStateOf(original?.tipo ?: rascunho?.tipo ?: "Viagem")}
+ var local by rememberSaveable {mutableStateOf(original?.local ?: rascunho?.local.orEmpty())}
+ var detalhesLocal by rememberSaveable {mutableStateOf(original?.detalhesLocal ?: rascunho?.detalhesLocal.orEmpty())}
+ var inicio by rememberSaveable {mutableStateOf(original?.inicio ?: rascunho?.inicio)}
+ var fim by rememberSaveable {mutableStateOf(original?.fim ?: rascunho?.fim)}
+ var horaInicio by rememberSaveable {mutableStateOf(original?.horaInicio ?: rascunho?.horaInicio)}
+ var horaFim by rememberSaveable {mutableStateOf(original?.horaFim ?: rascunho?.horaFim)}
+ var descricao by rememberSaveable {mutableStateOf(original?.descricao ?: rascunho?.descricao.orEmpty())}
+ var capa by rememberSaveable {mutableStateOf(original?.capaUrl ?: rascunho?.capaUrl.orEmpty())}
+ var cep by rememberSaveable {mutableStateOf(rascunho?.cep.orEmpty())}
+ val salvoLocal=rascunhosState.itens.find {it.id==id}
+ val emPublicacao=rascunho?.publicacaoIniciada==true || salvoLocal?.publicacaoIniciada==true
+ val ocupado=state.gravando || rascunhosState.gravando
+ val editavel=!ocupado && !emPublicacao
+ fun dados()=RascunhoEvento(id=id,titulo=titulo,tipo=tipo,cep=cep,local=local,inicio=inicio,fim=fim,
+  descricao=descricao,capaUrl=capa,detalhesLocal=detalhesLocal,horaInicio=horaInicio,horaFim=horaFim)
+ val consultaCep=state.cep
+ LaunchedEffect(consultaCep) {
+  if(consultaCep is CepUiState.Success && consultaCep.cep==cep) {
+   local=consultaCep.endereco;vm.consumirEndereco(consultaCep)
   }
  }
  DisposableEffect(vm) {onDispose {vm.alterarCep()}}
  LaunchedEffect(state.salvo) {if(state.salvo==id) {vm.limparResultado();voltar()}}
  Page {
-  Text(if(original==null) "Novo evento" else "Editar evento",style=MaterialTheme.typography.headlineMedium)
-  OutlinedTextField(titulo,{titulo=it},label={Text("Título")},modifier=Modifier.fillMaxWidth(),enabled=!state.gravando)
-  Escolha("Tipo",tiposEvento,tipo) {if(!state.gravando) tipo=it}
-  OutlinedTextField(cep,{cep=it;vm.alterarCep()},label={Text("CEP • oito dígitos")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!state.gravando)
-  TextButton(onClick={vm.buscarCep(cep)},enabled=!state.buscandoCep && !state.gravando) {Text("Buscar CEP")}
-  if(state.buscandoCep) CircularProgressIndicator()
-  state.erroCep?.let {Text(it,color=MaterialTheme.colorScheme.error)}
-  OutlinedTextField(local,{local=it},label={Text("Endereço")},modifier=Modifier.fillMaxWidth(),enabled=!state.gravando)
+  Text(if(original!=null) "Editar evento" else if(rascunho!=null) "Editar rascunho" else "Novo evento",style=MaterialTheme.typography.headlineMedium)
+  if(original==null) Text("Rascunho privado: somente neste aparelho. Salvar rascunho não publica no grupo.")
+  if(emPublicacao) Text("Publicação iniciada. O conteúdo enviado está protegido; retome para confirmar o mesmo evento e limpar o rascunho.")
+  OutlinedTextField(titulo,{titulo=it},label={Text("Título")},modifier=Modifier.fillMaxWidth(),enabled=editavel)
+  Escolha("Tipo",tiposEvento,tipo) {if(editavel) tipo=it}
+  OutlinedTextField(cep,{cep=it;vm.alterarCep()},label={Text("CEP • oito dígitos")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=editavel)
+  TextButton(onClick={vm.buscarCep(cep)},enabled=state.cep !is CepUiState.Loading && editavel) {Text("Buscar CEP")}
+  if(state.cep is CepUiState.Loading) CircularProgressIndicator()
+  (state.cep as? CepUiState.Error)?.let {Text(it.mensagem,color=MaterialTheme.colorScheme.error)}
+  OutlinedTextField(local,{local=it},label={Text("Endereço")},modifier=Modifier.fillMaxWidth(),enabled=editavel)
   OutlinedTextField(detalhesLocal,{detalhesLocal=it},label={Text("Detalhes do local (opcional)")},
    supportingText={Text("Número, complemento, estabelecimento ou referência")},
-   modifier=Modifier.fillMaxWidth(),enabled=!state.gravando)
-  DataCampo("Início",inicio,!state.gravando) {inicio=it}
-  HoraCampo("Horário de início (opcional)",horaInicio,!state.gravando) {horaInicio=it}
-  DataCampo("Fim",fim,!state.gravando) {fim=it}
-  HoraCampo("Horário de fim (opcional)",horaFim,!state.gravando) {horaFim=it}
-  OutlinedTextField(descricao,{descricao=it},label={Text("Descrição")},modifier=Modifier.fillMaxWidth(),enabled=!state.gravando)
-  OutlinedTextField(capa,{capa=it},label={Text("Capa opcional • URL HTTPS")},modifier=Modifier.fillMaxWidth(),enabled=!state.gravando)
-  (erro ?: state.erro)?.let {Text(it,color=MaterialTheme.colorScheme.error)}
-  if(state.gravando) {CircularProgressIndicator();Text("Aguardando confirmação do servidor…")}
+   modifier=Modifier.fillMaxWidth(),enabled=editavel)
+  DataCampo("Início",inicio,editavel) {inicio=it}
+  HoraCampo("Horário de início (opcional)",horaInicio,editavel) {horaInicio=it}
+  DataCampo("Fim",fim,editavel) {fim=it}
+  HoraCampo("Horário de fim (opcional)",horaFim,editavel) {horaFim=it}
+  OutlinedTextField(descricao,{descricao=it},label={Text("Descrição")},modifier=Modifier.fillMaxWidth(),enabled=editavel)
+  OutlinedTextField(capa,{capa=it},label={Text("Capa opcional • URL HTTPS")},modifier=Modifier.fillMaxWidth(),enabled=editavel)
+  state.erro?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+  rascunhosState.erro?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+  rascunhosState.aviso?.let {Text(it)}
+  if(ocupado) {CircularProgressIndicator();Text("Aguardando conclusão…")}
+  if(original==null && rascunhosVm!=null) OutlinedButton(onClick={
+   if(vm.formularioPronto()) rascunhosVm.salvar(dados())
+  },enabled=editavel && state.podeSalvarEvento,modifier=Modifier.fillMaxWidth()) {Text("Salvar rascunho")}
   Button(onClick={
-   val evento=Evento(id,original?.organizadorId.orEmpty(),titulo,tipo,local,inicio,fim,descricao,capa.trim(),original?.status ?: "ativo",detalhesLocal,horaInicio,horaFim)
-   erro=validarEvento(evento)
-   if(erro==null) vm.salvar(evento,original==null)
-  },enabled=!state.gravando,modifier=Modifier.fillMaxWidth()) {Text("Salvar evento")}
-  TextButton(onClick=voltar,enabled=!state.gravando) {Text("Voltar")}
+   if(original!=null) vm.salvar(original.copy(titulo=titulo,tipo=tipo,local=local,
+    inicio=inicio ?: original.inicio,fim=fim ?: original.fim,descricao=descricao,capaUrl=capa.trim(),
+    detalhesLocal=detalhesLocal,horaInicio=horaInicio,horaFim=horaFim),false)
+   else if(vm.formularioPronto()) rascunhosVm?.publicar(dados())
+  },enabled=state.podeSalvarEvento && !ocupado,modifier=Modifier.fillMaxWidth()) {
+   Text(if(original!=null) "Salvar evento" else if(emPublicacao) "Retomar publicação / limpeza" else "Publicar evento")
+  }
+  TextButton(onClick=voltar,enabled=!ocupado) {Text("Voltar")}
  }
 }
 @Composable
-fun DataCampo(label: String,dia: Long,enabled: Boolean,change: (Long)->Unit) {
+fun DataCampo(label: String,dia: Long?,enabled: Boolean,change: (Long)->Unit) {
  val context=LocalContext.current
  OutlinedButton(enabled=enabled,onClick={
-  val d=LocalDate.ofEpochDay(dia)
+  val d=dia?.let {LocalDate.ofEpochDay(it)} ?: LocalDate.now()
   DatePickerDialog(context,{_,y,m,day->change(LocalDate.of(y,m+1,day).toEpochDay())},d.year,d.monthValue-1,d.dayOfMonth).show()
- }) {Text("${label}: ${dataTexto(dia)}")}
+ }) {Text("${label}: ${dia?.let {dataTexto(it)} ?: "selecionar data"}")}
 }
 
 @Composable
-fun DetalhesEvento(item: EventoItem?,state: EventosState,uid: String,vm: EventosViewModel,editar: ()->Unit,voltar: ()->Unit,organizacao: (String)->Unit) {
+fun DetalhesEvento(item: EventoItem?,state: EventosUiState,uid: String,vm: EventosViewModel,editar: ()->Unit,voltar: ()->Unit,organizacao: (String)->Unit) {
  var confirmar by remember {mutableStateOf(false)}
  LaunchedEffect(state.salvo) {if(state.salvo=="excluido") {vm.limparResultado();voltar()}}
  Page {

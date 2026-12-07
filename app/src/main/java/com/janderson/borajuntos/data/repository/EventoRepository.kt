@@ -6,6 +6,13 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
+// Sem desconto por cache: cada par exige até 4 + 4 acessos nas regras.
+// 2 pares = 16 <= 20 por lote; cada operação fica abaixo de 10 acessos.
+internal const val MAX_PARES_POR_LOTE_EXCLUSAO = 2
+// Gastos/tarefas/roteiro: colaborar (2) + organizador (2) + status (1).
+// 4 documentos * 5 = 20. Votos/enquetes usam no máximo 3 por documento.
+internal const val MAX_DOCUMENTOS_POR_LOTE_EXCLUSAO = 4
+
 data class EventosSnapshot(val itens: List<EventoItem> = emptyList(), val carregando: Boolean = true, val pendente: Boolean = false)
 class EventoRepository(private val db: FirebaseFirestore) {
  fun observar(uid: String) = callbackFlow {
@@ -49,12 +56,15 @@ class EventoRepository(private val db: FirebaseFirestore) {
  }
  private suspend fun limparColecao(ref: CollectionReference) {
   while(true) {
-   val docs=ref.limit(300).get(Source.SERVER).await()
+   val docs=ref.limit(MAX_DOCUMENTOS_POR_LOTE_EXCLUSAO.toLong()).get(Source.SERVER).await()
    if(docs.isEmpty) return
    val batch=db.batch(); docs.documents.forEach {batch.delete(it.reference)}; batch.commit().await()
   }
  }
- suspend fun salvar(e: Evento,uid: String,nome: String,novo: Boolean) {
+ suspend fun publicarRascunho(e: Evento,uid: String,nome: String) =
+  salvar(e,uid,nome,novo=true,retomarPublicacao=true)
+
+ suspend fun salvar(e: Evento,uid: String,nome: String,novo: Boolean,retomarPublicacao: Boolean=false) {
   require(validarEvento(e)==null) { validarEvento(e).orEmpty() }
   val ref=db.collection("eventos").document(e.id)
   if(!novo) {
@@ -68,7 +78,13 @@ class EventoRepository(private val db: FirebaseFirestore) {
   db.runTransaction { tx ->
    val atual=tx.get(ref)
    if(novo && atual.exists()) {
-    check(atual.data==dados) { "Evento já existe. Atualize a lista." }
+    if(retomarPublicacao) {
+     // UUID do rascunho permanece estável. Confirmar um evento próprio já criado
+     // não sobrescreve alterações posteriores feitas no evento compartilhado.
+     check(atual.getString("organizadorId")==uid && atual.getString("status")!="excluindo") {
+      "O evento existente não permite retomar esta publicação."
+     }
+    } else check(atual.data==dados) { "Evento já existe. Atualize a lista." }
    } else if(novo) {
     tx.set(ref,dados)
     tx.set(ref.collection("participantes").document(uid),mapOf("uid" to uid,"nome" to nome,"papel" to "organizador","presenca" to "vou"))
@@ -149,7 +165,7 @@ class EventoRepository(private val db: FirebaseFirestore) {
   }.await()
   // Marcadores permitem limpar códigos sem abrir listagem global de convites.
   val convites=ref.collection("convites").get(Source.SERVER).await()
-  convites.documents.chunked(200).forEach { grupo ->
+  convites.documents.chunked(MAX_PARES_POR_LOTE_EXCLUSAO).forEach { grupo ->
    val batch=db.batch()
    grupo.forEach { batch.delete(it.reference); batch.delete(db.collection("convites").document(it.id)) }
    batch.commit().await()
@@ -169,11 +185,12 @@ class EventoRepository(private val db: FirebaseFirestore) {
   limparColecao(ref.collection("roteiro"))
   // Preservar organizador até o lote final.
   val pessoas=ref.collection("participantes").get(Source.SERVER).await()
-  pessoas.documents.filter { it.id!=uid }.chunked(200).forEach { grupo ->
+  pessoas.documents.filter { it.id!=uid }.chunked(MAX_PARES_POR_LOTE_EXCLUSAO).forEach { grupo ->
    val batch=db.batch()
    grupo.forEach { batch.delete(it.reference); batch.delete(db.collection("usuarios").document(it.id).collection("eventos").document(id)) }
    batch.commit().await()
   }
+  // Lote final: participante (5) + índice (4) + evento (4) = 13 acessos.
   db.batch().delete(ref.collection("participantes").document(uid))
    .delete(db.collection("usuarios").document(uid).collection("eventos").document(id)).delete(ref).commit().await()
  }

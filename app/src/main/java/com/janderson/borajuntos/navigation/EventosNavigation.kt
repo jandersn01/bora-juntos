@@ -1,34 +1,48 @@
 package com.janderson.borajuntos.navigation
 
+import com.janderson.borajuntos.ui.viewmodel.*
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.*
-import com.janderson.borajuntos.AppContainer
+import com.janderson.borajuntos.di.SessaoEventos
+import com.janderson.borajuntos.di.OrganizacaoParametros
+import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
 import com.janderson.borajuntos.ui.screens.*
 
 @Composable
-fun EventosNavigation(container: AppContainer,uid: String,nome: String,email: String,sair: ()->Unit) {
- val factory=remember(uid) {object: ViewModelProvider.Factory {
-  @Suppress("UNCHECKED_CAST")
-  override fun <T: ViewModel> create(modelClass: Class<T>): T = EventosViewModel(container.eventoRepository,container.viaCep,uid,nome) as T
- }}
- val vm: EventosViewModel=viewModel(key="eventos-"+uid,factory=factory)
+fun EventosNavigation(uid: String,nome: String,email: String,sair: ()->Unit) {
+ // Owner atual preservado; parâmetros só são usados na criação, por isso a chave inclui UID.
+ val vm: EventosViewModel=koinViewModel(key="eventos-"+uid) {
+  parametersOf(SessaoEventos(uid,nome))
+ }
  DisposableEffect(vm) {vm.iniciar();onDispose {vm.parar()}}
  val state by vm.state.collectAsStateWithLifecycle()
+ val rascunhos: RascunhosViewModel=koinViewModel(key="rascunhos-"+uid) {parametersOf(SessaoEventos(uid,nome))}
+ DisposableEffect(rascunhos) {rascunhos.iniciar();onDispose {rascunhos.parar()}}
+ val rascunhosState by rascunhos.state.collectAsStateWithLifecycle()
  val nav=rememberNavController()
  val entry by nav.currentBackStackEntryAsState()
  val rota=entry?.destination?.route
- BackHandler(enabled=state.gravando) {}
+ LaunchedEffect(rascunhosState.publicadoId) {
+  if(rascunhosState.publicadoId!=null) {
+   rascunhos.consumirResultado()
+   if(rota=="novo" || rota=="rascunho/{id}") nav.popBackStack()
+  }
+ }
+ BackHandler(enabled=state.gravando || rascunhosState.gravando) {}
  Column {
   if(rota in listOf("inicio","eventos")) TextButton(enabled=!state.gravando,onClick={
    vm.limparResultado();nav.navigate("ingresso")
   }) {Text("Entrar por código")}
+  if(rota in listOf("inicio","eventos")) TextButton(enabled=!rascunhosState.gravando,onClick={
+   vm.limparResultado();rascunhos.consumirResultado();nav.navigate("rascunhos")
+  }) {Text("Meus rascunhos")}
   Box(Modifier.weight(1f)) {
    NavHost(nav,startDestination="inicio") {
     composable("inicio") {ListaEventos(state,true,nome,{vm.limparResultado();nav.navigate("novo")},{vm.limparResultado();nav.navigate("detalhes/"+it)},vm::iniciar)}
@@ -36,7 +50,26 @@ fun EventosNavigation(container: AppContainer,uid: String,nome: String,email: St
     composable("ingresso") {EntrarPorCodigo(state,vm,{id->
      nav.navigate("detalhes/"+id) {popUpTo("ingresso") {inclusive=true}}
     },{nav.popBackStack()})}
-    composable("novo") {FormularioEvento(null,state,vm,{nav.popBackStack()})}
+    composable("novo") {
+     FormularioEvento(null,state,vm,{nav.popBackStack()},rascunhosState=rascunhosState,rascunhosVm=rascunhos)
+    }
+    composable("rascunhos") {
+     RascunhosScreen(rascunhosState,{id->
+      vm.limparResultado();rascunhos.consumirResultado();nav.navigate("rascunho/"+id)
+     },rascunhos::excluir,rascunhos::iniciar,{nav.popBackStack()})
+    }
+    composable("rascunho/{id}") {back->
+     val id=back.arguments?.getString("id")
+     val rascunho=rascunhosState.itens.find {it.id==id}
+     if(rascunho!=null) key(id) {
+      FormularioEvento(null,state,vm,{nav.popBackStack()},rascunho,rascunhosState,rascunhos)
+     } else Page {
+      Text(if(rascunhosState.carregando) "Carregando rascunho…" else "Rascunho indisponível neste aparelho.")
+      rascunhosState.erro?.let {Text(it)}
+      TextButton(onClick=rascunhos::iniciar) {Text("Tentar novamente")}
+      TextButton(onClick={nav.popBackStack()}) {Text("Voltar")}
+     }
+    }
     composable("detalhes/{id}") { back ->
      val id=back.arguments?.getString("id")
      DetalhesEvento(state.dados.itens.find {it.evento.id==id},state,uid,vm,
@@ -45,12 +78,9 @@ fun EventosNavigation(container: AppContainer,uid: String,nome: String,email: St
     composable("organizacao/{id}/{secao}") {back->
      val id=back.arguments?.getString("id").orEmpty()
      val secao=back.arguments?.getString("secao").orEmpty()
-     val orgFactory=remember(uid,id) {object: ViewModelProvider.Factory {
-      @Suppress("UNCHECKED_CAST")
-      override fun <T: ViewModel> create(modelClass: Class<T>): T =
-       OrganizacaoViewModel(container.organizacaoRepository,id,uid) as T
-     }}
-     val org: OrganizacaoViewModel=viewModel(viewModelStoreOwner=back,factory=orgFactory)
+     val org: OrganizacaoViewModel=koinViewModel(
+      viewModelStoreOwner=back,key="organizacao-"+uid+"-"+id
+     ) {parametersOf(OrganizacaoParametros(eventoId=id,uid=uid))}
      OrganizacaoTela(state.dados.itens.find {it.evento.id==id},secao,org,{nav.popBackStack()})
     }
     composable("editar/{id}") {back ->

@@ -1,6 +1,7 @@
 package com.janderson.borajuntos.ui.screens
 
-import android.util.Patterns
+import com.janderson.borajuntos.ui.viewmodel.*
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,14 +23,13 @@ fun Page(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun AuthScreen(cadastro: Boolean, state: AuthState, enviar: (String, String, String) -> Unit,
+fun AuthScreen(cadastro: Boolean, state: AuthUiState, enviar: (String, String, String, String) -> Unit,
                alternar: () -> Unit) {
     var nome by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     // Senhas ficam somente em memória, nunca em SavedState ou preferências.
     var senha by remember { mutableStateOf("") }
     var confirmacao by remember { mutableStateOf("") }
-    var erro by remember { mutableStateOf<String?>(null) }
     Page {
         Icon(androidx.compose.ui.res.painterResource(com.janderson.borajuntos.R.drawable.ic_group),
             contentDescription = null, tint = androidx.compose.ui.graphics.Color.Unspecified,
@@ -43,18 +43,10 @@ fun AuthScreen(cadastro: Boolean, state: AuthState, enviar: (String, String, Str
             enabled = !state.carregando, modifier = Modifier.fillMaxWidth())
         PasswordField("Senha", senha, !state.carregando) { senha = it }
         if (cadastro) PasswordField("Confirme a senha", confirmacao, !state.carregando) { confirmacao = it }
-        (erro ?: state.erro)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        state.erro?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (state.carregando) CircularProgressIndicator()
         Button(enabled = !state.carregando, modifier = Modifier.fillMaxWidth(), onClick = {
-            erro = when {
-                cadastro && nome.trim().length !in 2..80 -> "Informe um nome entre 2 e 80 caracteres."
-                email.trim().length > 254 || !Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() -> "Informe um e-mail válido."
-                senha.isEmpty() -> "Informe sua senha."
-                cadastro && senha.length < 6 -> "Use pelo menos 6 caracteres na senha."
-                cadastro && senha != confirmacao -> "As senhas não coincidem."
-                else -> null
-            }
-            if (erro == null) enviar(nome, email, senha)
+            enviar(nome,email,senha,confirmacao)
         }) { Text(if (cadastro) "Criar conta" else "Entrar") }
         TextButton(enabled = !state.carregando, onClick = alternar) {
             Text(if (cadastro) "Já tenho conta • Entrar" else "Não tem conta? Criar conta")
@@ -75,7 +67,7 @@ private fun PasswordField(label: String, value: String, enabled: Boolean, change
 }
 
 @Composable
-fun PerfilPendente(state: AuthState, salvar: (String) -> Unit, retry: () -> Unit, sair: () -> Unit) {
+fun PerfilPendente(state: AuthUiState, salvar: (String) -> Unit, retry: () -> Unit, sair: () -> Unit) {
     var nome by rememberSaveable(state.uid) { mutableStateOf(state.nomeAuth) }
     Page {
         if (state.carregando) CircularProgressIndicator()
@@ -84,7 +76,7 @@ fun PerfilPendente(state: AuthState, salvar: (String) -> Unit, retry: () -> Unit
         state.erro?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         OutlinedTextField(nome, { nome = it }, label = { Text("Nome") },
             modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !state.carregando)
-        Button(onClick = { salvar(nome) }, enabled = !state.carregando && nome.trim().length in 2..80) {
+        Button(onClick = { salvar(nome) }, enabled = !state.carregando) {
             Text("Salvar perfil")
         }
         TextButton(onClick = retry, enabled = !state.carregando) { Text("Consultar perfil novamente") }

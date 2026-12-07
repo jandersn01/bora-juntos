@@ -1,5 +1,7 @@
 package com.janderson.borajuntos.ui.screens
 
+import com.janderson.borajuntos.ui.viewmodel.*
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,7 +25,7 @@ fun OrganizacaoTela(item: EventoItem?,secao: String,vm: OrganizacaoViewModel,vol
  if(secao=="gastos") {GastosTela(item,state,vm,voltar);return}
  var editor by rememberSaveable {mutableStateOf<String?>(null)}
  var excluir by rememberSaveable {mutableStateOf<String?>(null)}
- LaunchedEffect(state.salvo) {if(state.salvo>0) {editor=null;excluir=null}}
+ LaunchedEffect(state.salvo) {if(state.salvo>0) {editor=null;excluir=null;vm.consumirResultado()}}
  val e=item?.evento
  val organizador=e?.organizadorId==vm.uid
  val ativo=e?.status=="ativo"
@@ -100,7 +102,7 @@ fun OrganizacaoTela(item: EventoItem?,secao: String,vm: OrganizacaoViewModel,vol
 }
 
 @Composable
-fun EditorBase(titulo: String,state: OrganizacaoState,cancelar: ()->Unit,salvar: ()->Unit,content: @Composable ColumnScope.()->Unit) {
+fun EditorBase(titulo: String,state: OrganizacaoUiState,cancelar: ()->Unit,salvar: ()->Unit,content: @Composable ColumnScope.()->Unit) {
  AlertDialog(onDismissRequest={if(!state.gravando) cancelar()},title={Text(titulo)},
   text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
    content();state.erro?.let {Text(it,color=MaterialTheme.colorScheme.error)}
@@ -110,7 +112,7 @@ fun EditorBase(titulo: String,state: OrganizacaoState,cancelar: ()->Unit,salvar:
   dismissButton={TextButton(onClick=cancelar,enabled=!state.gravando) {Text("Cancelar")}})
 }
 @Composable
-private fun EditorEnquete(state: OrganizacaoState,vm: OrganizacaoViewModel,cancelar: ()->Unit) {
+private fun EditorEnquete(state: OrganizacaoUiState,vm: OrganizacaoViewModel,cancelar: ()->Unit) {
  val id=rememberSaveable {UUID.randomUUID().toString()}
  var pergunta by rememberSaveable {mutableStateOf("")}
  var opcoes by rememberSaveable {mutableStateOf("")}
@@ -122,7 +124,7 @@ private fun EditorEnquete(state: OrganizacaoState,vm: OrganizacaoViewModel,cance
  }
 }
 @Composable
-private fun EditorTarefa(original: Tarefa?,pessoas: List<Participante>,state: OrganizacaoState,vm: OrganizacaoViewModel,cancelar: ()->Unit) {
+private fun EditorTarefa(original: Tarefa?,pessoas: List<Participante>,state: OrganizacaoUiState,vm: OrganizacaoViewModel,cancelar: ()->Unit) {
  val id=rememberSaveable {original?.id ?: UUID.randomUUID().toString()}
  var descricao by rememberSaveable {mutableStateOf(original?.descricao.orEmpty())}
  var responsavel by rememberSaveable {mutableStateOf(original?.responsavelId.orEmpty())}
@@ -137,19 +139,16 @@ private fun EditorTarefa(original: Tarefa?,pessoas: List<Participante>,state: Or
  }
 }
 @Composable
-private fun EditorAtividade(original: Atividade?,evento: Evento,state: OrganizacaoState,vm: OrganizacaoViewModel,cancelar: ()->Unit) {
+private fun EditorAtividade(original: Atividade?,evento: Evento,state: OrganizacaoUiState,vm: OrganizacaoViewModel,cancelar: ()->Unit) {
  val id=rememberSaveable {original?.id ?: UUID.randomUUID().toString()}
  var descricao by rememberSaveable {mutableStateOf(original?.descricao.orEmpty())}
  var dia by rememberSaveable {mutableLongStateOf(original?.dia ?: evento.inicio)}
  var hora by rememberSaveable {mutableStateOf(original?.hora)}
- var erro by remember {mutableStateOf<String?>(null)}
  EditorBase("Atividade do roteiro",state,cancelar,{
-  if(hora==null) erro="Escolha o horário da atividade."
-  else {erro=null;vm.atividade(evento,Atividade(id,descricao,dia,hora!!,original?.autorId ?: vm.uid))}
+  vm.atividade(evento,id,descricao,dia,hora,original?.autorId ?: vm.uid)
  }) {
   OutlinedTextField(descricao,{descricao=it},label={Text("Atividade")},enabled=!state.gravando)
   DataCampo("Dia",dia,!state.gravando) {dia=it}
   HoraCampo("Horário da atividade",hora,!state.gravando) {hora=it}
-  erro?.let {Text(it,color=MaterialTheme.colorScheme.error)}
  }
 }

@@ -1,4 +1,4 @@
-package com.janderson.borajuntos.ui.screens
+package com.janderson.borajuntos.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,9 +8,9 @@ import com.janderson.borajuntos.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-data class OrganizacaoState(val dados: OrganizacaoSnapshot=OrganizacaoSnapshot(),val gravando: Boolean=false,val erro: String?=null,val salvo: Long=0)
+data class OrganizacaoUiState(val dados: OrganizacaoSnapshot=OrganizacaoSnapshot(),val gravando: Boolean=false,val erro: String?=null,val salvo: Long=0)
 class OrganizacaoViewModel(private val repo: OrganizacaoRepository,private val eventoId: String,val uid: String): ViewModel() {
- private val _state=MutableStateFlow(OrganizacaoState())
+ private val _state=MutableStateFlow(OrganizacaoUiState())
  val state=_state.asStateFlow()
  private var listener: Job?=null
  fun iniciar() {
@@ -21,7 +21,7 @@ class OrganizacaoViewModel(private val repo: OrganizacaoRepository,private val e
    catch(e: Exception) {_state.update {it.copy(dados=OrganizacaoSnapshot(carregando=false),erro=mensagem(e))}}
   }
  }
- fun parar() {listener?.cancel();_state.value=OrganizacaoState()}
+ fun parar() {listener?.cancel();_state.value=OrganizacaoUiState()}
  private fun executar(acao: suspend ()->Unit) {
   if(_state.value.gravando) return
   _state.update {it.copy(gravando=true,erro=null)}
@@ -32,12 +32,15 @@ class OrganizacaoViewModel(private val repo: OrganizacaoRepository,private val e
    finally {_state.update {it.copy(gravando=false)}}
   }
  }
+ fun consumirResultado() {_state.update {it.copy(salvo=0)}}
  fun enquete(e: Enquete)=executar {repo.enquete(eventoId,e)}
  fun votar(id: String,opcao: Long)=executar {repo.votar(eventoId,id,uid,opcao)}
  fun fechar(id: String)=executar {repo.fechar(eventoId,id)}
  fun tarefa(t: Tarefa)=executar {repo.tarefa(eventoId,t)}
  fun concluir(t: Tarefa)=executar {repo.concluir(eventoId,t.id,!t.concluida)}
- fun atividade(e: Evento,a: Atividade)=executar {repo.atividade(e,a)}
+ fun atividade(e: Evento,id: String,descricao: String,dia: Long,hora: Long?,autor: String)=executar {
+  repo.atividade(e,Atividade(id,descricao,dia,requireNotNull(hora) {"Escolha o horário da atividade."},autor))
+ }
  fun gasto(id: String,descricao: String,valor: String,pagador: String,participantes: List<String>,autor: String)=executar {
   repo.gasto(eventoId,Gasto(id,descricao,CalculoGastos.converterBR(valor),pagador,participantes,autor))
  }

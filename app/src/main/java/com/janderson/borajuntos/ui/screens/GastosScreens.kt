@@ -1,5 +1,7 @@
 package com.janderson.borajuntos.ui.screens
 
+import com.janderson.borajuntos.ui.viewmodel.*
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,10 +15,10 @@ import com.janderson.borajuntos.model.*
 import java.util.UUID
 
 @Composable
-fun GastosTela(item: EventoItem?,state: OrganizacaoState,vm: OrganizacaoViewModel,voltar: ()->Unit) {
+fun GastosTela(item: EventoItem?,state: OrganizacaoUiState,vm: OrganizacaoViewModel,voltar: ()->Unit) {
  var editor by rememberSaveable {mutableStateOf<String?>(null)}
  var excluir by rememberSaveable {mutableStateOf<String?>(null)}
- LaunchedEffect(state.salvo) {if(state.salvo>0) {editor=null;excluir=null}}
+ LaunchedEffect(state.salvo) {if(state.salvo>0) {editor=null;excluir=null;vm.consumirResultado()}}
  val pessoas=item?.participantes.orEmpty()
  val ativo=item?.evento?.status=="ativo"
  val organizador=item?.evento?.organizadorId==vm.uid
@@ -77,7 +79,7 @@ fun GastosTela(item: EventoItem?,state: OrganizacaoState,vm: OrganizacaoViewMode
 }
 
 @Composable
-private fun EditorGasto(original: Gasto?,pessoas: List<Participante>,state: OrganizacaoState,vm: OrganizacaoViewModel,cancelar: ()->Unit) {
+private fun EditorGasto(original: Gasto?,pessoas: List<Participante>,state: OrganizacaoUiState,vm: OrganizacaoViewModel,cancelar: ()->Unit) {
  val id=rememberSaveable {original?.id ?: UUID.randomUUID().toString()}
  var descricao by rememberSaveable {mutableStateOf(original?.descricao.orEmpty())}
  var valor by rememberSaveable {mutableStateOf(original?.let {valorEditavel(it.valorCentavos)}.orEmpty())}
